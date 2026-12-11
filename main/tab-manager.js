@@ -362,6 +362,18 @@ function createTabManager({
     return tab;
   }
 
+  function navigateTab(tabId, targetUrl) {
+    const tab = getTab(tabId);
+
+    if (!tab) {
+      return false;
+    }
+
+    loadTab(tab, targetUrl);
+
+    return true;
+  }
+
   function destroyTabView(tab) {
     onBeforeTabClose(tab);
 
@@ -529,6 +541,7 @@ function createTabManager({
     getTab,
     hasTabs: hasAnyTabs,
     hasTabsForSpace,
+    navigateTab,
     reloadActiveTab,
     resetPinnedTab,
     restorePersistedState,

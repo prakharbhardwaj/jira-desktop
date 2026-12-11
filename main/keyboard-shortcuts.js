@@ -17,6 +17,14 @@ function getShortcutCommand(input = {}) {
     return null;
   }
 
+  if (key === "f") {
+    return input.shift ? "open-search" : "find-open";
+  }
+
+  if (key === "g") {
+    return input.shift ? "find-prev" : "find-next";
+  }
+
   if (key === "r") {
     return input.shift ? "force-reload-active-tab" : "reload-active-tab";
   }

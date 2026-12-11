@@ -115,16 +115,19 @@ function showSidebar() {
   window.jiraDesktop.setSidebarVisible(true);
 }
 
+// Mode of the floating overlay drawn above Jira ("find", "search" or null).
+let overlayMode = null;
+
 function isSpacePanelOpen() {
   return (spaceModal && !spaceModal.hidden) || (spaceDeleteModal && !spaceDeleteModal.hidden);
 }
 
 function hideSidebar() {
   clearTimeout(hideTimeout);
-  if (sidebarLocked || updateBannerVisible || isSpacePanelOpen()) return;
+  if (sidebarLocked || updateBannerVisible || isSpacePanelOpen() || overlayMode === "search") return;
   hideTimeout = setTimeout(() => {
     if (document.body.dataset.view === "loading" || document.body.dataset.view === "error" || document.body.dataset.view === "setup") return;
-    if (isSpacePanelOpen()) return;
+    if (isSpacePanelOpen() || overlayMode === "search") return;
     sidebarVisible = false;
     sidebar.classList.remove("is-visible");
     window.jiraDesktop.setSidebarVisible(false);
@@ -437,6 +440,31 @@ tabStripElement.addEventListener("keydown", (event) => {
 
 newTabButton.addEventListener("click", () => {
   window.jiraDesktop.newTab();
+});
+
+/* ── Search (opens the Rovo search palette over Jira) ─── */
+
+const sidebarSearchButton = document.getElementById("sidebar-search");
+const sidebarSearchKbd = document.getElementById("sidebar-search-kbd");
+const isMacPlatform = /Mac/i.test(navigator.platform || navigator.userAgent);
+const searchShortcutLabel = isMacPlatform ? "⌘⇧F" : "Ctrl+Shift+F";
+
+sidebarSearchKbd.textContent = searchShortcutLabel;
+sidebarSearchButton.title = `Search Jira (${searchShortcutLabel})`;
+sidebarSearchButton.setAttribute("aria-keyshortcuts", isMacPlatform ? "Meta+Shift+F" : "Control+Shift+F");
+sidebarSearchButton.addEventListener("click", () => {
+  window.jiraDesktop.openSearch();
+});
+
+window.jiraDesktop.onOverlayChanged(({ mode }) => {
+  overlayMode = mode || null;
+  sidebarSearchButton.classList.toggle("is-active", overlayMode === "search");
+
+  // Once the palette closes, let the hover sidebar retract if the pointer
+  // is no longer over it.
+  if (!overlayMode && !sidebar.matches(":hover")) {
+    hideSidebar();
+  }
 });
 
 workspaceFormElement.addEventListener("submit", async (event) => {
