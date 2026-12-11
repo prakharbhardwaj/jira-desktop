@@ -6,6 +6,7 @@ const { runOverlayViewTests } = require("./overlay-view.test");
 const { runSearchUrlTests } = require("./search-url.test");
 const { runTabManagerTests } = require("./tab-manager.test");
 const { runUpdateCheckTests } = require("./update-check.test");
+const { runUserAgentTests } = require("./user-agent.test");
 const { runWorkspaceConfigTests } = require("./workspace-config.test");
 const { runWorkspacePartitionTests } = require("./workspace-partition.test");
 
@@ -19,5 +20,6 @@ runDeepLinkTests();
 runUpdateCheckTests();
 runSearchUrlTests();
 runOverlayViewTests();
+runUserAgentTests();
 
 console.log("Unit tests passed.");

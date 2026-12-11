@@ -4,6 +4,7 @@ const { app, BrowserWindow, Menu, WebContentsView, clipboard, ipcMain, nativeThe
 const path = require("path");
 const { pathToFileURL } = require("url");
 const { getDevUserDataPath } = require("./main/dev-user-data");
+const { sanitizeUserAgent } = require("./main/user-agent");
 
 if (!app.isPackaged) {
   const devUserDataPath = getDevUserDataPath({
@@ -13,6 +14,13 @@ if (!app.isPackaged) {
   });
   app.setPath("userData", devUserDataPath);
 }
+
+// Present as plain Chrome so identity providers such as Google do not block
+// sign-in as an "embedded browser". Applies to every session and partition.
+app.userAgentFallback = sanitizeUserAgent(app.userAgentFallback, {
+  appName: app.getName(),
+  appVersion: app.getVersion()
+});
 
 const { SUPPORTED_PROTOCOL: DEEP_LINK_PROTOCOL, createDeepLinkRouter, findDeepLinkInArgv } = require("./main/deep-link");
 const { createNavigationPolicy } = require("./main/navigation-policy");
