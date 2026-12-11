@@ -17,6 +17,8 @@ Download the latest packaged builds from [GitHub Releases](https://github.com/pr
 - Multi-tab Jira browsing inside a single desktop window
 - Pinned tabs and per-space session restore for saved workspaces
 - Keyboard shortcuts for new tab, close tab, and reload actions
+- Find on page (Cmd/Ctrl+F) with match count and next/previous navigation
+- Quick search palette (Cmd/Ctrl+Shift+F or the sidebar Search button) that opens Rovo search for the active space in a new tab, jumps straight to issue keys like `ABC-123`, and remembers recent searches locally
 - Theme toggle, lockable sidebar, and an in-app update banner
 - Optional `jira-desktop://` deep-link handler so compatible Jira links from other apps open in Jira Desktop
 - Hardened Electron configuration with `contextIsolation`, `sandbox`, and disabled `nodeIntegration`
@@ -139,7 +141,12 @@ Cmd/Ctrl+Shift+R        Force reload the active tab and ignore cache
 Shift+F5                Force reload the active tab and ignore cache
 Cmd/Ctrl+1..9           Switch to space by index
 Cmd/Ctrl+Shift+] / [    Cycle next / previous space (wraps)
+Cmd/Ctrl+F              Find on page
+Cmd/Ctrl+G / Shift+G    Next / previous match (Enter / Shift+Enter in the find bar)
+Cmd/Ctrl+Shift+F        Open the search palette (press again or Esc to close)
 ```
+
+In the search palette, Enter opens the Rovo search (or issue) in a new tab and Cmd/Ctrl+Enter opens it in the current tab. Searches use the active space's Jira site (`https://<site>/jira/rovo-search?text=...`). Recent searches are stored only on this machine.
 
 The sidebar also includes a lock toggle and a light/dark theme toggle in the shell header.
 

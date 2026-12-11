@@ -14,7 +14,9 @@ function createWindowShell({
   getConfig,
   iconPath,
   isZoomShortcut,
+  onActiveViewLayout,
   onClosed,
+  onShellFocus,
   preloadPath,
   registerShortcutHandler,
   serializeState,
@@ -79,9 +81,11 @@ function createWindowShell({
     }
 
     const activeTab = getActiveTab();
+    let attachedChanged = false;
 
     if (!activeTab) {
       detachAttachedView();
+      notifyActiveViewLayout(false);
       return;
     }
 
@@ -89,12 +93,21 @@ function createWindowShell({
       detachAttachedView();
       mainWindow.contentView.addChildView(activeTab.view);
       attachedView = activeTab.view;
+      attachedChanged = true;
     }
 
     if (shouldShowOverlay(activeTab)) {
       activeTab.view.setBounds(HIDDEN_VIEW_BOUNDS);
     } else {
       activeTab.view.setBounds(getContentBounds());
+    }
+
+    notifyActiveViewLayout(attachedChanged);
+  }
+
+  function notifyActiveViewLayout(attachedChanged) {
+    if (typeof onActiveViewLayout === "function") {
+      onActiveViewLayout({ attachedChanged });
     }
   }
 
@@ -187,6 +200,11 @@ function createWindowShell({
     configureSession(mainWindow.webContents.session);
     registerShortcutHandler(mainWindow.webContents);
     lockShellZoom(mainWindow.webContents);
+    mainWindow.webContents.on("focus", () => {
+      if (typeof onShellFocus === "function") {
+        onShellFocus();
+      }
+    });
     mainWindow.webContents.on("context-menu", (_event, params) => {
       showContextMenu(mainWindow.webContents, params);
     });
@@ -217,6 +235,7 @@ function createWindowShell({
     createWindow,
     detachView,
     focusMainWindow,
+    getContentBounds: () => (mainWindow && !mainWindow.isDestroyed() ? getContentBounds() : null),
     getMainWindow,
     refreshShell,
     sendState,

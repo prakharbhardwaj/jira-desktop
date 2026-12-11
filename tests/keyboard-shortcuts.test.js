@@ -28,6 +28,17 @@ function runKeyboardShortcutTests() {
     "switch-space-prev"
   );
 
+  // Find on page and the search palette.
+  assert.strictEqual(getShortcutCommand({ type: "keyDown", key: "f", meta: true }), "find-open");
+  assert.strictEqual(getShortcutCommand({ type: "keyDown", key: "F", control: true }), "find-open");
+  assert.strictEqual(getShortcutCommand({ type: "keyDown", key: "F", meta: true, shift: true }), "open-search");
+  assert.strictEqual(getShortcutCommand({ type: "keyDown", key: "f", control: true, shift: true }), "open-search");
+  assert.strictEqual(getShortcutCommand({ type: "keyDown", key: "f", meta: true, alt: true }), null);
+  assert.strictEqual(getShortcutCommand({ type: "keyDown", key: "f" }), null);
+  assert.strictEqual(getShortcutCommand({ type: "keyDown", key: "g", meta: true }), "find-next");
+  assert.strictEqual(getShortcutCommand({ type: "keyDown", key: "G", meta: true, shift: true }), "find-prev");
+  assert.strictEqual(getShortcutCommand({ type: "keyUp", key: "f", meta: true }), null);
+
   // Zoom accelerators are recognized so the shell renderer can suppress them.
   assert.strictEqual(isZoomShortcut({ type: "keyDown", key: "=", meta: true }), true);
   assert.strictEqual(isZoomShortcut({ type: "keyDown", key: "+", meta: true }), true);

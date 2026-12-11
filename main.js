@@ -16,6 +16,8 @@ if (!app.isPackaged) {
 
 const { SUPPORTED_PROTOCOL: DEEP_LINK_PROTOCOL, createDeepLinkRouter, findDeepLinkInArgv } = require("./main/deep-link");
 const { createNavigationPolicy } = require("./main/navigation-policy");
+const { createOverlayView } = require("./main/overlay-view");
+const { buildIssueUrl, buildRovoSearchUrl, normalizeQuery } = require("./main/search-url");
 const { isZoomShortcut, registerShortcutHandler } = require("./main/keyboard-shortcuts");
 const { createTabManager } = require("./main/tab-manager");
 const { getUpdatePayload } = require("./main/update-check");
@@ -29,6 +31,12 @@ const TAB_VIEW_BACKGROUND = "#0b1120";
 let config = null;
 let tabManager = null;
 let windowShell = null;
+let overlayView = null;
+// Theme chosen in the shell; the overlay mirrors it so floating UI matches.
+let shellTheme = "dark";
+// Tab currently being searched by the find bar, and the request id of the
+// latest findInPage call so stale `found-in-page` results can be ignored.
+const findSession = { tabId: null, requestId: null, query: "" };
 let isQuitting = false;
 let pendingDeepLink = null;
 let windowReady = false;
@@ -103,7 +111,196 @@ function switchSpaceById(spaceId) {
   broadcastSpacesChanged();
 }
 
+function getActiveSpaceHost() {
+  if (!config || !config.jiraUrl) return "";
+
+  try {
+    return new URL(config.jiraUrl).host;
+  } catch {
+    return "";
+  }
+}
+
+function isTabViewVisible(tab) {
+  return !!tab && tab.status !== "error" && !(tab.status === "loading" && !tab.hasLoadedOnce);
+}
+
+function getFindTab() {
+  if (!findSession.tabId) return null;
+
+  const tab = tabManager.getActiveTab();
+
+  return tab && tab.id === findSession.tabId && !tab.view.webContents.isDestroyed() ? tab : null;
+}
+
+function stopFind(action = "keepSelection") {
+  const tab = findSession.tabId ? tabManager.getTab(findSession.tabId) : null;
+
+  if (tab && tab.view && !tab.view.webContents.isDestroyed()) {
+    tab.view.webContents.stopFindInPage(action);
+  }
+
+  findSession.tabId = null;
+  findSession.requestId = null;
+}
+
+function focusActiveTab() {
+  const tab = tabManager.getActiveTab();
+
+  if (tab && isTabViewVisible(tab) && !tab.view.webContents.isDestroyed()) {
+    tab.view.webContents.focus();
+  }
+}
+
+function closeOverlay({ restoreFocus = true, findAction = "keepSelection" } = {}) {
+  if (!overlayView || !overlayView.isOpen()) return;
+
+  if (overlayView.getMode() === "find") {
+    stopFind(findAction);
+  }
+
+  overlayView.close();
+
+  if (restoreFocus) {
+    focusActiveTab();
+  }
+}
+
+function openFindBar() {
+  const tab = tabManager.getActiveTab();
+
+  if (!config || !config.jiraUrl || !isTabViewVisible(tab)) return;
+
+  if (findSession.tabId && findSession.tabId !== tab.id) {
+    stopFind("clearSelection");
+  }
+
+  findSession.tabId = tab.id;
+  overlayView.open("find", { theme: shellTheme });
+}
+
+function openSearchPalette() {
+  if (!config || !config.jiraUrl || !activeSpaceIdForConfig()) return;
+
+  if (overlayView.getMode() === "find") {
+    stopFind("keepSelection");
+  }
+
+  overlayView.open("search", { host: getActiveSpaceHost(), theme: shellTheme });
+}
+
+function runFindQuery(text) {
+  const tab = getFindTab();
+
+  if (!tab) return;
+
+  const { webContents } = tab.view;
+  findSession.query = text;
+
+  if (!text) {
+    webContents.stopFindInPage("clearSelection");
+    findSession.requestId = null;
+    overlayView.send("overlay:find-result", { activeMatchOrdinal: 0, matches: 0 });
+    return;
+  }
+
+  findSession.requestId = webContents.findInPage(text, { findNext: true });
+}
+
+function runFindStep(forward) {
+  const tab = getFindTab();
+
+  if (!tab || !findSession.query) return;
+
+  findSession.requestId = tab.view.webContents.findInPage(findSession.query, { forward, findNext: false });
+}
+
+function handleFoundInPage(webContents, result) {
+  const tab = getFindTab();
+
+  if (!tab || tab.view.webContents !== webContents || !overlayView || overlayView.getMode() !== "find") return;
+
+  if (findSession.requestId !== null && result.requestId !== findSession.requestId) return;
+
+  overlayView.send("overlay:find-result", {
+    activeMatchOrdinal: result.activeMatchOrdinal || 0,
+    matches: result.matches || 0
+  });
+}
+
+// Keep the overlay consistent with the tab it belongs to: the find bar is
+// scoped to one tab, and neither overlay makes sense without a workspace.
+function reconcileOverlayWithState() {
+  if (!overlayView || !overlayView.isOpen()) return;
+
+  if (!config || !config.jiraUrl) {
+    closeOverlay({ restoreFocus: false, findAction: "clearSelection" });
+    return;
+  }
+
+  if (overlayView.getMode() === "find") {
+    const activeTab = tabManager.getActiveTab();
+
+    if (!activeTab || activeTab.id !== findSession.tabId || !isTabViewVisible(activeTab)) {
+      closeOverlay({ restoreFocus: false, findAction: "clearSelection" });
+    }
+  }
+}
+
+function submitSearch(request) {
+  if (!request || typeof request !== "object" || !config || !config.jiraUrl) return;
+
+  const spaceId = activeSpaceIdForConfig();
+  const value = normalizeQuery(request.value);
+  const url = request.kind === "issue" ? buildIssueUrl(config.jiraUrl, value) : buildRovoSearchUrl(config.jiraUrl, value);
+
+  if (!url || !spaceId) return;
+
+  closeOverlay({ restoreFocus: false });
+
+  const activeTab = tabManager.getActiveTab();
+
+  if (request.target === "current-tab" && activeTab && !activeTab.pinned) {
+    tabManager.navigateTab(activeTab.id, url);
+    focusActiveTab();
+    return;
+  }
+
+  tabManager.createTab(url, {
+    activate: true,
+    title: request.kind === "issue" ? value : `Search: ${value}`,
+    spaceId,
+    partition: partitionForSpaceId(spaceId)
+  });
+  focusActiveTab();
+}
+
 function runShortcutCommand(command) {
+  if (command === "find-open") {
+    openFindBar();
+    return;
+  }
+
+  if (command === "find-next" || command === "find-prev") {
+    if (overlayView && overlayView.getMode() === "find") {
+      runFindStep(command === "find-next");
+    } else {
+      openFindBar();
+    }
+
+    return;
+  }
+
+  if (command === "open-search") {
+    if (overlayView && overlayView.getMode() === "search") {
+      closeOverlay();
+    } else {
+      openSearchPalette();
+    }
+
+    return;
+  }
+
   if (command === "reload-active-tab") {
     tabManager.reloadActiveTab(config ? config.jiraUrl : "");
     return;
@@ -276,6 +473,7 @@ tabManager = createTabManager({
     const view = new WebContentsView(options);
     view.setBackgroundColor(TAB_VIEW_BACKGROUND);
     registerShortcutHandler(view.webContents, runShortcutCommand);
+    view.webContents.on("found-in-page", (_event, result) => handleFoundInPage(view.webContents, result));
     return view;
   },
   configureSession: navigationPolicy.configureSession,
@@ -294,6 +492,7 @@ tabManager = createTabManager({
     if (windowShell) {
       windowShell.refreshShell();
     }
+    reconcileOverlayWithState();
   },
   showContextMenu: navigationPolicy.handleContextMenu
 });
@@ -306,13 +505,81 @@ windowShell = createWindowShell({
   getConfig,
   iconPath: path.join(__dirname, "build/icon.png"),
   isZoomShortcut,
+  onActiveViewLayout: ({ attachedChanged }) => {
+    if (overlayView) {
+      overlayView.sync({ raise: attachedChanged });
+    }
+  },
   onClosed: () => {
+    if (overlayView) {
+      overlayView.destroy();
+    }
+    findSession.tabId = null;
+    findSession.requestId = null;
     tabManager.cleanup();
+  },
+  onShellFocus: () => {
+    // Clicking the sidebar while the palette is open dismisses it, like a
+    // native popover losing focus.
+    if (overlayView && overlayView.getMode() === "search") {
+      closeOverlay({ restoreFocus: false });
+    }
   },
   preloadPath: path.join(__dirname, "preload.js"),
   registerShortcutHandler: (webContents) => registerShortcutHandler(webContents, runShortcutCommand),
   serializeState: () => tabManager.serializeState(config),
   showContextMenu: navigationPolicy.handleContextMenu
+});
+
+overlayView = createOverlayView({
+  WebContentsView,
+  getMainWindow: () => windowShell.getMainWindow(),
+  getContentBounds: () => windowShell.getContentBounds(),
+  isZoomShortcut,
+  overlayUrl: pathToFileURL(path.join(__dirname, "overlay.html")).toString(),
+  preloadPath: path.join(__dirname, "overlay-preload.js"),
+  registerShortcutHandler: (webContents) => registerShortcutHandler(webContents, runShortcutCommand),
+  onModeChanged: (mode) => {
+    const mainWindow = windowShell.getMainWindow();
+
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("shell:overlay-changed", { mode: mode || null });
+    }
+  }
+});
+
+function isOverlaySender(event) {
+  const overlayContents = overlayView ? overlayView.getWebContents() : null;
+
+  return !!overlayContents && event.sender === overlayContents;
+}
+
+ipcMain.on("overlay:close", (event) => {
+  if (isOverlaySender(event)) {
+    closeOverlay();
+  }
+});
+
+ipcMain.on("overlay:find-query", (event, text) => {
+  if (isOverlaySender(event) && typeof text === "string") {
+    runFindQuery(text.slice(0, 1000));
+  }
+});
+
+ipcMain.on("overlay:find-step", (event, forward) => {
+  if (isOverlaySender(event)) {
+    runFindStep(forward !== false);
+  }
+});
+
+ipcMain.on("overlay:search-submit", (event, request) => {
+  if (isOverlaySender(event)) {
+    submitSearch(request);
+  }
+});
+
+ipcMain.on("shell:open-search", () => {
+  openSearchPalette();
 });
 
 const RUNTIME_SPACE_ID = "__runtime__";
@@ -391,6 +658,7 @@ async function createWindow() {
   }
 
   windowShell.refreshShell();
+  overlayView.warm();
   windowReady = true;
   drainPendingDeepLink();
 }
@@ -479,7 +747,11 @@ ipcMain.on("shell:sidebar-visible", (_event, visible) => {
 
 ipcMain.on("shell:set-theme", (_event, theme) => {
   const mainWindow = windowShell ? windowShell.getMainWindow() : null;
-  nativeTheme.themeSource = theme === "light" ? "light" : "dark";
+  shellTheme = theme === "light" ? "light" : "dark";
+  nativeTheme.themeSource = shellTheme;
+  if (overlayView) {
+    overlayView.send("overlay:theme", shellTheme);
+  }
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.setBackgroundColor(theme === "light" ? "#f8fafc" : "#0b1120");
   }

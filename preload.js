@@ -20,6 +20,15 @@ contextBridge.exposeInMainWorld("jiraDesktop", {
   getDeepLinkSetting: () => ipcRenderer.invoke("shell:get-deep-link-setting"),
   setDeepLinkSetting: (enabled) => ipcRenderer.invoke("shell:set-deep-link-setting", !!enabled),
   openExternal: (url) => ipcRenderer.send("shell:open-external", url),
+  openSearch: () => ipcRenderer.send("shell:open-search"),
+  onOverlayChanged: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("shell:overlay-changed", listener);
+
+    return () => {
+      ipcRenderer.removeListener("shell:overlay-changed", listener);
+    };
+  },
   onState: (callback) => {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on("shell:state", listener);

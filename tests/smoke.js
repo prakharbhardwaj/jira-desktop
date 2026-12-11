@@ -55,6 +55,32 @@ async function waitForPinnedTab(window, expectedTabId) {
   );
 }
 
+async function waitForOverlayMode(electronApp, expectedMode) {
+  const deadline = Date.now() + 10000;
+
+  while (Date.now() < deadline) {
+    const visibleMode = await electronApp.evaluate(async ({ webContents }) => {
+      const overlay = webContents.getAllWebContents().find((contents) => contents.getURL().endsWith("overlay.html"));
+
+      if (!overlay) {
+        return "missing";
+      }
+
+      return overlay.executeJavaScript(
+        "document.getElementById('search').hidden ? (document.getElementById('find').hidden ? null : 'find') : 'search'"
+      );
+    });
+
+    if (visibleMode === expectedMode) {
+      return;
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  throw new Error(`Overlay did not reach mode ${expectedMode}`);
+}
+
 function createLaunchEnv(configDirectory) {
   const env = { ...process.env, JIRA_DESKTOP_CONFIG_DIR: configDirectory };
 
@@ -250,6 +276,16 @@ async function run() {
       await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length),
       1
     );
+
+    // The sidebar Search button opens the palette overlay; Esc closes it.
+    await window.locator("#sidebar-search").click();
+    await waitForOverlayMode(electronApp, "search");
+    await electronApp.evaluate(({ webContents }) => {
+      const overlay = webContents.getAllWebContents().find((contents) => contents.getURL().endsWith("overlay.html"));
+      overlay.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+      overlay.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+    });
+    await waitForOverlayMode(electronApp, null);
 
     await closeApp(electronApp);
     electronApp = await launchApp(configDirectory);
